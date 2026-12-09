@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { SafeAreaView, StatusBar, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
-import { createEngine, Piece, algebraicOf, type GameState, type Move, type Square } from './src/core';
+import { createEngine, Piece, algebraicOf } from './src/core';
 
 const engine = createEngine();
 const COLORS = { ivory: '#ead9b8', ebony: '#343943' };
@@ -11,9 +11,9 @@ export default function App() {
   const { width, height } = useWindowDimensions();
   const boardSize = Math.min(width - 24, height * 0.58, 540);
   const cellSize = boardSize / 12;
-  const [game, setGame] = useState<GameState>(() => engine.createInitialState());
-  const [selected, setSelected] = useState<Square | null>(null);
-  const [path, setPath] = useState<Square[]>([]);
+  const [game, setGame] = useState(() => engine.createInitialState());
+  const [selected, setSelected] = useState(null);
+  const [path, setPath] = useState([]);
   const moves = useMemo(() => engine.legalMoves(game), [game]);
   const counts = useMemo(() => game.board.reduce((sum, code) => {
     if (code === Piece.IvoryMan || code === Piece.IvoryKing) sum.ivory += 1;
@@ -22,7 +22,7 @@ export default function App() {
   }, { ivory: 0, ebony: 0 }), [game]);
 
   const pathMoves = selected === null ? [] : moves.filter((move) => move.from === selected && path.every((square, index) => move.path[index] === square));
-  const nextTargets = [...new Set(pathMoves.map((move) => move.path[path.length]).filter((square): square is number => square !== undefined))];
+  const nextTargets = [...new Set(pathMoves.map((move) => move.path[path.length]).filter((square) => square !== undefined))];
   const canUndo = game.undoStack.length > 0;
 
   const reset = () => {
@@ -31,7 +31,7 @@ export default function App() {
     setPath([]);
   };
 
-  const tapSquare = (square: Square) => {
+  const tapSquare = (square) => {
     if (game.status.type !== 'playing') return;
     if (selected !== null && nextTargets.includes(square)) {
       const nextPath = [...path, square];
@@ -143,7 +143,7 @@ const styles = StyleSheet.create({
   kingPiece: { borderWidth: 2.5, borderColor: '#ffd95c' },
   kingLabel: { fontWeight: '900', fontSize: 13 },
   destination: { position: 'absolute', width: '22%', aspectRatio: 1, borderRadius: 50, backgroundColor: '#d7ed9c' },
-  captureMark: { position: 'absolute', inset: 3, borderWidth: 1, borderColor: '#ff8068', borderRadius: 50, zIndex: 2 },
+  captureMark: { position: 'absolute', left: 3, right: 3, top: 3, bottom: 3, borderWidth: 1, borderColor: '#ff8068', borderRadius: 50, zIndex: 2 },
   controls: { width: '100%', maxWidth: 540, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 7 },
   actionButton: { backgroundColor: '#292e38', borderColor: '#596170', borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 },
   actionText: { color: '#f3f0e9', fontWeight: '700', fontSize: 12 },
