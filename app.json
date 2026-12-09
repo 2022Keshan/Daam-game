@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Sri Lankan Dam",
+    "slug": "daam-game",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#171a20"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.2022keshan.daamgame"
+    },
+    "android": {
+      "package": "com.2022keshan.daamgame"
+    }
+  }
+}
