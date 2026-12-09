@@ -2,6 +2,13 @@
 
 Expo and React Native pass-and-play implementation of the approved Sri Lanka Checkers rules.
 
+## Requirements
+
+- Expo SDK 58
+- React Native 0.88.0
+- React 19.3.0
+- Expo Go for the matching SDK 58 release
+
 ## Run with Expo Go
 
 ```sh
@@ -19,4 +26,13 @@ See `docs/GAME_RULES.md` and `docs/BOARD_COORDINATES.md` for the approved rules 
 
 ## Checks
 
-`npm run typecheck` and `npm test -- --ci` are configured. See `docs/LOCAL_VALIDATION.md` for the validation commands. Checks were not run as part of this repository update.
+After installing dependencies, run:
+
+```sh
+npm run typecheck
+npm test -- --ci
+npx expo-doctor
+npx expo export --platform android
+```
+
+Validation was not executed in this repository update.
