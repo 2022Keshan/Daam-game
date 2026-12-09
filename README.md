@@ -1,33 +1,22 @@
-# Sri Lankan Dam
+# Sri Lanka Checkers
 
-A mobile Sri Lankan Dam (Daam) checkers game built with Expo and React Native. Play locally with two players taking turns on one device.
+Expo and React Native pass-and-play implementation of the approved Sri Lanka Checkers rules.
 
-## Run in Expo Go (Android or iOS)
+## Run with Expo Go
 
-1. Install [Node.js](https://nodejs.org/) and the Expo Go app on your phone.
-2. Clone this repository and install dependencies:
+```sh
+npm install
+npx expo start
+```
 
-   ```bash
-   git clone https://github.com/2022Keshan/Daam-game.git
-   cd Daam-game
-   npm install
-   ```
+Scan the QR code using Expo Go on Android. On iOS, scan it with Camera and open in Expo Go. If local network discovery is blocked, start with `npx expo start --tunnel`.
 
-3. Start the development server:
+## Rules engine
 
-   ```bash
-   npx expo start
-   ```
+The pure TypeScript engine is in `src/core/`. It owns the 12×12 board, coordinate convention, legal moves, compulsory capture and complete capture chains, flying kings, delayed captured-piece removal, promotion, win/draw status, immutable undo, and serialization. `App.js` uses the engine API and includes local two-player play, undo, new game, and capture-chain destination selection.
 
-4. Scan the QR code shown in the terminal/browser with Expo Go. On iOS, scan it with the Camera app and open the link in Expo Go. Your phone and computer should be on the same Wi-Fi network. If the connection cannot reach your local network, run `npx expo start --tunnel` instead.
+See `docs/GAME_RULES.md` and `docs/BOARD_COORDINATES.md` for the approved rules and coordinates.
 
-## Rules implemented
+## Checks
 
-- 12 × 12 board with 30 pieces per player, set up across each player's first five rows on dark squares.
-- Regular pieces move diagonally forward and capture an adjacent opponent by jumping to the empty square behind it.
-- Reaching the opposite back row promotes a piece to Dama.
-- Dama is a flying king: it moves any distance diagonally and can capture the first opposing piece along a diagonal, landing on any empty square beyond it.
-- Captures are optional. Each turn is one move or capture.
-- The game ends when the opponent has no pieces or no legal moves.
-
-This is a local pass-and-play game; online multiplayer is not included.
+`npm run typecheck` and `npm test -- --ci` are configured. See `docs/LOCAL_VALIDATION.md` for the validation commands. Checks were not run as part of this repository update.

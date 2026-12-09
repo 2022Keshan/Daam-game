@@ -1,219 +1,122 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  SafeAreaView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { SafeAreaView, StatusBar, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { createEngine, Piece, algebraicOf, type GameState, type Move, type Square } from './src/core';
 
-const SIZE = 12;
-const PLAYERS = ['Red', 'Ivory'];
-const COLORS = ['#d65b45', '#e9d8b8'];
-const DARK_SQUARE = '#665348';
-const LIGHT_SQUARE = '#e8dfcb';
-
-const inBounds = (row, col) => row >= 0 && row < SIZE && col >= 0 && col < SIZE;
-const isDarkSquare = (row, col) => (row + col) % 2 === 1;
-
-function createInitialBoard() {
-  const board = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
-  for (let row = 0; row < 5; row += 1) {
-    for (let col = 0; col < SIZE; col += 1) {
-      if (isDarkSquare(row, col)) board[row][col] = { player: 0, king: false };
-    }
-  }
-  for (let row = SIZE - 5; row < SIZE; row += 1) {
-    for (let col = 0; col < SIZE; col += 1) {
-      if (isDarkSquare(row, col)) board[row][col] = { player: 1, king: false };
-    }
-  }
-  return board;
-}
-
-function getMoves(board, row, col) {
-  const piece = board[row][col];
-  if (!piece) return [];
-  const directions = piece.king
-    ? [[-1, -1], [-1, 1], [1, -1], [1, 1]]
-    : [[piece.player === 0 ? 1 : -1, -1], [piece.player === 0 ? 1 : -1, 1]];
-  const moves = [];
-
-  for (const [dr, dc] of directions) {
-    let nextRow = row + dr;
-    let nextCol = col + dc;
-
-    if (!piece.king) {
-      if (!inBounds(nextRow, nextCol)) continue;
-      const occupant = board[nextRow][nextCol];
-      if (!occupant) {
-        moves.push({ row: nextRow, col: nextCol, capture: null });
-      } else if (occupant.player !== piece.player) {
-        const landingRow = nextRow + dr;
-        const landingCol = nextCol + dc;
-        if (inBounds(landingRow, landingCol) && !board[landingRow][landingCol]) {
-          moves.push({ row: landingRow, col: landingCol, capture: { row: nextRow, col: nextCol } });
-        }
-      }
-      continue;
-    }
-
-    // A flying Dama travels through empty squares and may land anywhere beyond
-    // the first opposing piece on a diagonal.
-    let opponent = null;
-    while (inBounds(nextRow, nextCol)) {
-      const occupant = board[nextRow][nextCol];
-      if (!occupant) {
-        moves.push({ row: nextRow, col: nextCol, capture: opponent });
-      } else {
-        if (opponent || occupant.player === piece.player) break;
-        opponent = { row: nextRow, col: nextCol };
-      }
-      nextRow += dr;
-      nextCol += dc;
-    }
-  }
-  return moves;
-}
-
-function getPieceCounts(board) {
-  const counts = [0, 0];
-  board.forEach((row) => row.forEach((piece) => {
-    if (piece) counts[piece.player] += 1;
-  }));
-  return counts;
-}
-
-function getAllMoves(board, player) {
-  const moves = [];
-  board.forEach((row, r) => row.forEach((piece, c) => {
-    if (piece?.player === player) moves.push(...getMoves(board, r, c));
-  }));
-  return moves;
-}
+const engine = createEngine();
+const COLORS = { ivory: '#ead9b8', ebony: '#343943' };
+const DARK = '#665348';
+const LIGHT = '#e8dfcb';
 
 export default function App() {
-  const { width } = useWindowDimensions();
-  const boardSize = Math.min(width - 28, 520);
-  const cellSize = boardSize / SIZE;
-  const [board, setBoard] = useState(createInitialBoard);
-  const [currentPlayer, setCurrentPlayer] = useState(0);
-  const [selected, setSelected] = useState(null);
-  const [winner, setWinner] = useState(null);
+  const { width, height } = useWindowDimensions();
+  const boardSize = Math.min(width - 24, height * 0.58, 540);
+  const cellSize = boardSize / 12;
+  const [game, setGame] = useState<GameState>(() => engine.createInitialState());
+  const [selected, setSelected] = useState<Square | null>(null);
+  const [path, setPath] = useState<Square[]>([]);
+  const moves = useMemo(() => engine.legalMoves(game), [game]);
+  const counts = useMemo(() => game.board.reduce((sum, code) => {
+    if (code === Piece.IvoryMan || code === Piece.IvoryKing) sum.ivory += 1;
+    if (code === Piece.EbonyMan || code === Piece.EbonyKing) sum.ebony += 1;
+    return sum;
+  }, { ivory: 0, ebony: 0 }), [game]);
 
-  const selectedMoves = useMemo(() => selected
-    ? getMoves(board, selected.row, selected.col)
-    : [], [board, selected]);
-  const destinationKeys = useMemo(
-    () => new Set(selectedMoves.map((move) => `${move.row},${move.col}`)),
-    [selectedMoves],
-  );
-  const counts = useMemo(() => getPieceCounts(board), [board]);
+  const pathMoves = selected === null ? [] : moves.filter((move) => move.from === selected && path.every((square, index) => move.path[index] === square));
+  const nextTargets = [...new Set(pathMoves.map((move) => move.path[path.length]).filter((square): square is number => square !== undefined))];
+  const canUndo = game.undoStack.length > 0;
 
-  const resetGame = useCallback(() => {
-    setBoard(createInitialBoard());
-    setCurrentPlayer(0);
+  const reset = () => {
+    setGame(engine.createInitialState());
     setSelected(null);
-    setWinner(null);
-  }, []);
+    setPath([]);
+  };
 
-  const onSquarePress = (row, col) => {
-    if (winner || !isDarkSquare(row, col)) return;
-
-    const move = selectedMoves.find((candidate) => candidate.row === row && candidate.col === col);
-    if (selected && move) {
-      const nextBoard = board.map((line) => line.slice());
-      const piece = { ...nextBoard[selected.row][selected.col] };
-      nextBoard[selected.row][selected.col] = null;
-      if (move.capture) nextBoard[move.capture.row][move.capture.col] = null;
-      if (!piece.king && ((piece.player === 0 && move.row === SIZE - 1)
-        || (piece.player === 1 && move.row === 0))) {
-        piece.king = true;
+  const tapSquare = (square: Square) => {
+    if (game.status.type !== 'playing') return;
+    if (selected !== null && nextTargets.includes(square)) {
+      const nextPath = [...path, square];
+      const matching = pathMoves.filter((move) => move.path.length === nextPath.length && move.path.every((part, index) => part === nextPath[index]));
+      if (matching.length) {
+        setGame(engine.applyMove(game, matching[0]));
+        setSelected(null);
+        setPath([]);
+      } else {
+        setPath(nextPath);
       }
-      nextBoard[move.row][move.col] = piece;
-
-      const nextPlayer = 1 - currentPlayer;
-      const nextCounts = getPieceCounts(nextBoard);
-      if (nextCounts[nextPlayer] === 0 || getAllMoves(nextBoard, nextPlayer).length === 0) {
-        setWinner(currentPlayer);
-      }
-      setBoard(nextBoard);
-      setCurrentPlayer(nextPlayer);
-      setSelected(null);
       return;
     }
-
-    if (board[row][col]?.player === currentPlayer) {
-      setSelected({ row, col });
+    const ownPiece = game.board[square];
+    const isOwn = game.currentPlayer === 'ivory'
+      ? ownPiece === Piece.IvoryMan || ownPiece === Piece.IvoryKing
+      : ownPiece === Piece.EbonyMan || ownPiece === Piece.EbonyKing;
+    if (isOwn && moves.some((move) => move.from === square)) {
+      setSelected(square);
+      setPath([]);
     } else {
       setSelected(null);
+      setPath([]);
     }
   };
+
+  let turnMessage = `${game.currentPlayer === 'ivory' ? 'Ivory' : 'Ebony'} to move`;
+  if (game.status.type === 'won') turnMessage = `${game.status.winner === 'ivory' ? 'Ivory' : 'Ebony'} wins by ${game.status.reason}`;
+  if (game.status.type === 'draw') turnMessage = `Draw · ${game.status.reason === 'king-only' ? 'king-only position' : '50-ply rule'}`;
+  const isCaptureTurn = moves.some((move) => move.captures.length > 0);
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" />
       <View style={styles.container}>
         <View style={styles.header}>
-          <View style={styles.titleWrap}>
-            <Text style={styles.kicker}>A CLASSIC SRI LANKAN GAME</Text>
-            <Text style={styles.title}>Sri Lankan Dam</Text>
-            <Text style={styles.subtitle}>12 × 12 · 30 pieces each · Flying Dama</Text>
+          <View style={styles.headerText}>
+            <Text style={styles.kicker}>SRI LANKA CHECKERS</Text>
+            <Text style={styles.title}>Dām</Text>
+            <Text style={styles.subtitle}>12 × 12 · Flying kings · Pass and play</Text>
           </View>
-          <TouchableOpacity accessibilityRole="button" onPress={resetGame} style={styles.newGameButton}>
-            <Text style={styles.newGameText}>New game</Text>
-          </TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={reset} style={styles.actionButton}><Text style={styles.actionText}>New game</Text></TouchableOpacity>
         </View>
-
-        <View style={styles.infoCard}>
-          <View style={styles.turnRow}>
-            <View style={[styles.turnDot, { backgroundColor: COLORS[winner ?? currentPlayer] }]} />
-            <Text style={styles.turnText}>{winner === null ? `${PLAYERS[currentPlayer]} to move` : `${PLAYERS[winner]} wins!`}</Text>
-          </View>
-          <Text style={styles.countText}>Red {counts[0]}  ·  Ivory {counts[1]}</Text>
+        <View style={styles.statusCard}>
+          <Text style={styles.turn}>{turnMessage}</Text>
+          <Text style={styles.counts}>Ivory {counts.ivory}  ·  Ebony {counts.ebony}</Text>
         </View>
-
+        {game.status.type === 'playing' && (
+          <Text style={styles.instruction}>{path.length ? 'Continue the required capture chain' : isCaptureTurn ? 'Capture is compulsory' : 'Select a piece, then a highlighted square'}</Text>
+        )}
         <View style={[styles.board, { width: boardSize, height: boardSize }]}>
-          {board.map((line, row) => line.map((piece, col) => {
-            const isSelected = selected?.row === row && selected?.col === col;
-            const isDestination = destinationKeys.has(`${row},${col}`);
+          {game.board.map((piece, square) => {
+            const row = Math.floor(square / 12);
+            const column = square % 12;
+            const playable = (row + column) % 2 === 0;
+            const isSelected = selected === square;
+            const isTarget = nextTargets.includes(square);
+            const isCaptured = pathMoves.some((move) => move.path.length > path.length && move.captures.slice(0, path.length).some((captured) => captured === square));
+            const isIvory = piece === Piece.IvoryMan || piece === Piece.IvoryKing;
+            const isKing = piece === Piece.IvoryKing || piece === Piece.EbonyKing;
             return (
               <TouchableOpacity
-                key={`${row}-${col}`}
-                activeOpacity={0.82}
+                key={square}
+                activeOpacity={0.85}
                 accessibilityRole="button"
-                accessibilityLabel={`Row ${row + 1}, column ${col + 1}${piece ? `, ${PLAYERS[piece.player]}${piece.king ? ' Dama' : ' piece'}` : ''}${isDestination ? ', legal move' : ''}`}
-                onPress={() => onSquarePress(row, col)}
-                style={[
-                  styles.square,
-                  { width: cellSize, height: cellSize },
-                  isDarkSquare(row, col) ? styles.darkSquare : styles.lightSquare,
-                  isSelected && styles.selectedSquare,
-                ]}
+                accessibilityLabel={`${algebraicOf(square)}${piece ? ` ${isIvory ? 'Ivory' : 'Ebony'} ${isKing ? 'king' : 'man'}` : ''}${isTarget ? ', legal destination' : ''}`}
+                onPress={() => tapSquare(square)}
+                style={[styles.square, { width: cellSize, height: cellSize, backgroundColor: playable ? DARK : LIGHT }, isSelected && styles.selectedSquare]}
               >
-                {piece ? (
-                  <View style={[
-                    styles.piece,
-                    { backgroundColor: COLORS[piece.player] },
-                    piece.player === 0 ? styles.redPiece : styles.ivoryPiece,
-                    piece.king && styles.kingPiece,
-                  ]}>
-                    {piece.king ? <Text style={[styles.kingLabel, piece.player === 1 && styles.ivoryKingLabel]}>D</Text> : null}
+                {piece !== Piece.Empty && (
+                  <View style={[styles.piece, { backgroundColor: isIvory ? COLORS.ivory : COLORS.ebony }, isIvory ? styles.ivoryPiece : styles.ebonyPiece, isKing && styles.kingPiece]}>
+                    {isKing ? <Text style={[styles.kingLabel, { color: isIvory ? '#493c2e' : '#fff3de' }]}>D</Text> : null}
                   </View>
-                ) : null}
-                {isDestination ? <View pointerEvents="none" style={styles.destinationDot} /> : null}
+                )}
+                {isTarget ? <View pointerEvents="none" style={styles.destination} /> : null}
+                {isCaptured && piece !== Piece.Empty ? <View pointerEvents="none" style={styles.captureMark} /> : null}
               </TouchableOpacity>
             );
-          }))}
+          })}
         </View>
-
-        <View style={styles.footer}>
-          <Text style={styles.footerTitle}>How to play</Text>
-          <Text style={styles.footerText}>Tap a piece, then a highlighted square. Regular pieces move and capture forward. Reach the opposite edge to become a flying Dama.</Text>
-          <Text style={styles.footerText}>Captures are optional. Win by taking all opposing pieces or leaving them with no legal moves.</Text>
+        <View style={styles.controls}>
+          <TouchableOpacity accessibilityRole="button" disabled={!canUndo} onPress={() => { if (canUndo) setGame(engine.undo(game)); setSelected(null); setPath([]); }} style={[styles.actionButton, !canUndo && styles.disabled]}><Text style={styles.actionText}>Undo</Text></TouchableOpacity>
+          <Text style={styles.counter}>No-progress: {game.drawPlyCount}/50</Text>
         </View>
+        <Text style={styles.help}>Men move forward and capture in either direction. A capture chain must be completed with the same piece; captured pieces remain blocking until the turn ends. Reach the far row to become a flying king.</Text>
       </View>
     </SafeAreaView>
   );
@@ -221,32 +124,30 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#171a20' },
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 12 },
-  header: { width: '100%', maxWidth: 520, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  titleWrap: { flexShrink: 1, paddingRight: 8 },
-  kicker: { color: '#dfa987', fontSize: 9, letterSpacing: 1.5, fontWeight: '800', marginBottom: 3 },
-  title: { color: '#f3f0e9', fontSize: 25, fontWeight: '800', letterSpacing: -0.5 },
-  subtitle: { color: '#b6bbc5', fontSize: 11, marginTop: 3 },
-  newGameButton: { backgroundColor: '#292e38', borderColor: '#596170', borderWidth: 1, borderRadius: 9, paddingVertical: 9, paddingHorizontal: 11 },
-  newGameText: { color: '#f3f0e9', fontWeight: '700', fontSize: 12 },
-  infoCard: { width: '100%', maxWidth: 520, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: '#343a45', backgroundColor: '#20242c', paddingHorizontal: 13, marginBottom: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  turnRow: { flexDirection: 'row', alignItems: 'center' },
-  turnDot: { width: 10, height: 10, borderRadius: 5, marginRight: 8, borderWidth: 1, borderColor: '#ffffff70' },
-  turnText: { color: '#f3f0e9', fontWeight: '800', fontSize: 14 },
-  countText: { color: '#c4c9d2', fontSize: 12, fontWeight: '600' },
-  board: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 4, borderColor: '#111318', borderRadius: 4, overflow: 'hidden', alignSelf: 'center', elevation: 8 },
+  container: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6 },
+  header: { width: '100%', maxWidth: 540, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  headerText: { flexShrink: 1 },
+  kicker: { color: '#dfa987', fontSize: 9, letterSpacing: 1.4, fontWeight: '800' },
+  title: { color: '#f3f0e9', fontSize: 27, fontWeight: '900' },
+  subtitle: { color: '#b6bbc5', fontSize: 11 },
+  statusCard: { width: '100%', maxWidth: 540, minHeight: 44, paddingHorizontal: 12, borderRadius: 9, borderWidth: 1, borderColor: '#343a45', backgroundColor: '#20242c', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 },
+  turn: { color: '#f3f0e9', fontWeight: '800', fontSize: 13, flexShrink: 1 },
+  counts: { color: '#c4c9d2', fontWeight: '600', fontSize: 11, marginLeft: 8 },
+  instruction: { color: '#f0ce84', fontSize: 11, fontWeight: '700', minHeight: 18, marginBottom: 4 },
+  board: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 4, borderColor: '#101217', borderRadius: 4, overflow: 'hidden', elevation: 8 },
   square: { alignItems: 'center', justifyContent: 'center', position: 'relative' },
-  lightSquare: { backgroundColor: LIGHT_SQUARE },
-  darkSquare: { backgroundColor: DARK_SQUARE },
   selectedSquare: { borderWidth: 2, borderColor: '#ffe66d' },
-  piece: { width: '76%', height: '76%', borderRadius: 100, alignItems: 'center', justifyContent: 'center', zIndex: 1, elevation: 3 },
-  redPiece: { borderWidth: 1.5, borderColor: '#ffd1c2', shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 2, shadowOffset: { width: 0, height: 2 } },
+  piece: { width: '77%', height: '77%', borderRadius: 100, alignItems: 'center', justifyContent: 'center', zIndex: 1, elevation: 3 },
   ivoryPiece: { borderWidth: 1.5, borderColor: '#fff9e8', shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 2, shadowOffset: { width: 0, height: 2 } },
+  ebonyPiece: { borderWidth: 1.5, borderColor: '#aeb4c0', shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 2, shadowOffset: { width: 0, height: 2 } },
   kingPiece: { borderWidth: 2.5, borderColor: '#ffd95c' },
-  kingLabel: { color: '#fff3de', fontWeight: '900', fontSize: 13 },
-  ivoryKingLabel: { color: '#493c2e' },
-  destinationDot: { position: 'absolute', width: '22%', aspectRatio: 1, borderRadius: 50, backgroundColor: '#d7ed9c' },
-  footer: { width: '100%', maxWidth: 520, paddingTop: 12 },
-  footerTitle: { color: '#f3f0e9', fontWeight: '800', fontSize: 13, marginBottom: 4 },
-  footerText: { color: '#b6bbc5', fontSize: 11, lineHeight: 16, marginBottom: 2 },
+  kingLabel: { fontWeight: '900', fontSize: 13 },
+  destination: { position: 'absolute', width: '22%', aspectRatio: 1, borderRadius: 50, backgroundColor: '#d7ed9c' },
+  captureMark: { position: 'absolute', inset: 3, borderWidth: 1, borderColor: '#ff8068', borderRadius: 50, zIndex: 2 },
+  controls: { width: '100%', maxWidth: 540, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 7 },
+  actionButton: { backgroundColor: '#292e38', borderColor: '#596170', borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 },
+  actionText: { color: '#f3f0e9', fontWeight: '700', fontSize: 12 },
+  disabled: { opacity: 0.4 },
+  counter: { color: '#b6bbc5', fontSize: 11 },
+  help: { width: '100%', maxWidth: 540, color: '#b6bbc5', fontSize: 10, lineHeight: 14, marginTop: 6 },
 });
